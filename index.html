@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>FEZ 3D: Hypercube Edition</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body {
+            overflow: hidden;
+            background: #0f172a;
+            font-family: 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+
+        /* Stylisches Fez UI */
+        #hud {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            pointer-events: none;
+            z-index: 10;
+        }
+        .hud-card {
+            background: rgba(15, 23, 42, 0.75);
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            padding: 10px 18px;
+            border-radius: 14px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(10px);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            color: #f8fafc;
+            font-weight: 700;
+            font-size: 1rem;
+            letter-spacing: 0.5px;
+        }
+        .tesseract-icon {
+            width: 18px;
+            height: 18px;
+            border: 2px solid #ffd32a;
+            background: rgba(255, 211, 42, 0.3);
+            transform: rotate(45deg);
+            animation: tesseractSpin 3s linear infinite;
+        }
+        @keyframes tesseractSpin {
+            0% { transform: rotate(0deg) scale(0.9); }
+            50% { transform: rotate(180deg) scale(1.1); }
+            100% { transform: rotate(360deg) scale(0.9); }
+        }
+
+        #top-right-ui {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            display: flex;
+            gap: 10px;
+            z-index: 10;
+        }
+        .btn {
+            background: rgba(15, 23, 42, 0.75);
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            color: #f8fafc;
+            padding: 10px 16px;
+            border-radius: 12px;
+            cursor: pointer;
+            font-weight: 700;
+            font-size: 0.85rem;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .btn:hover {
+            background: rgba(255, 255, 255, 0.15);
+            border-color: #ffd32a;
+            transform: translateY(-2px);
+        }
+
+        #controls-bar {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.85);
+            border: 2px solid rgba(255, 255, 255, 0.15);
+            color: #e2e8f0;
+            padding: 10px 24px;
+            border-radius: 40px;
+            font-size: 0.85rem;
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(12px);
+            z-index: 10;
+        }
+        .key {
+            background: #334155;
+            color: #f8fafc;
+            padding: 3px 8px;
+            border-radius: 6px;
+            font-weight: 800;
+            border: 1px solid #475569;
+            box-shadow: 0 2px 0 #1e293b;
+        }
+
+        /* Dimension Warp Win Overlay */
+        #warp-overlay {
+            display: none;
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(circle, rgba(255, 211, 42, 0.95), rgba(15, 23, 42, 0.98));
+            z-index: 100;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            text-align: center;
+            padding: 20px;
+            animation: fadeIn 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: scale(0.95); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        #warp-overlay h1 {
+            font-size: 3rem;
+            color: #ffd32a;
+            text-shadow: 0 0 30px rgba(255, 211, 42, 0.8);
+            margin-bottom: 12px;
+        }
+    </style>
+    <!-- Three.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+    <div id="hud">
+        <div class="hud-card">
+            <div class="tesseract-icon"></div>
+            <span id="cube-counter">Cube Shards: 0 / 7</span>
+        </div>
+        <div class="hud-card" id="time-display">
+            <span>☀️ Tag</span>
+        </div>
+    </div>
+
+    <div id="top-right-ui">
+        <button id="audio-toggle" class="btn">🔊 BGM: An</button>
+        <button id="time-toggle" class="btn">⏳ Zeit beschleunigen</button>
+        <button id="fullscreen-toggle" class="btn">⛶ Vollbild</button>
+    </div>
+
+    <div id="controls-bar">
+        <div><span class="key">A</span> <span class="key">D</span> / <span class="key">←</span> <span class="key">→</span> Bewegen</div>
+        <div><span class="key">W</span> <span class="key">S</span> Klettern</div>
+        <div><span class="key">Space</span> Springen</div>
+        <div><span class="key">Q</span> <span class="key">E</span> 90° Welt drehen</div>
+    </div>
+
+    <div id="warp-overlay">
+        <h1>🌌 4D-HYPERCUBE ERREICHT!</h1>
+        <p style="font-size: 1.2rem; max-width: 500px; line-height: 1.6; margin-bottom: 25px;">
+            Du hast alle Würfelfragmente gesammelt und das Sternentor durchquert. Die dritte Dimension ist nur der Anfang...
+        </p>
+        <button class="btn" style="padding: 14px 28px; font-size: 1.1rem;" onclick="location.reload()">Neues Spiel</button>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <script>
+        // ================================================================
+        // 1. DISASTERPEACE-STYLE SYNTHESIZER WITH DELAY & REVERB ECHO
+        // ================================================================
+        class FezAudioEngine {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+                this.delayNode = null;
+                this.bgmTimer = null;
+                // E-Maj / C#m Pentatonic Disasterpeace Palette
+                this.chords = [
+                    [329.63, 415.30, 493.88, 659.25], // E
+                    [277.18, 329.63, 415.30, 554.37], // C#m
+                    [369.99, 440.00, 554.37, 739.99], // F#m
+                    [246.94, 369.99, 493.88, 739.99]  // B
+                ];
+                this.chordIndex = 0;
+                this.step = 0;
+            }
+
+            init() {
+                if (this.ctx) return;
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                this.ctx = new AudioCtx();
+
+                // Warmes Vintage-Stereo Feedback Delay
+                this.delayNode = this.ctx.createDelay();
+                this.delayNode.delayTime.value = 0.36; // 360ms Echo
+
+                const feedback = this.ctx.createGain();
+                feedback.gain.value = 0.42;
+
+                const delayFilter = this.ctx.createBiquadFilter();
+                delayFilter.type = 'lowpass';
+                delayFilter.frequency.value = 1600;
+
+                this.delayNode.connect(delayFilter);
+                delayFilter.connect(feedback);
+                feedback.connect(this.delayNode);
+                this.delayNode.connect(this.ctx.destination);
+
+                this.startBGM();
+            }
+
+            startBGM() {
+                this.bgmTimer = setInterval(() => {
+                    if (this.muted || !this.ctx) return;
+
+                    const currentChord = this.chords[this.chordIndex];
+                    const note = currentChord[this.step % currentChord.length];
+                    
+                    // Sanfter Chiptune-Synth Ton
+                    this.playSynthNote(note, 0.75, 'sine', 0.09, true);
+
+                    // Tiefes Bass-Fundament auf Taktanfang
+                    if (this.step % 4 === 0) {
+                        this.playSynthNote(currentChord[0] / 2, 1.6, 'triangle', 0.14, false);
+                    }
+
+                    this.step++;
+                    if (this.step % 8 === 0) {
+                        this.chordIndex = (this.chordIndex + 1) % this.chords.length;
+                    }
+                }, 340);
+            }
+
+            playSynthNote(freq, dur, type = 'sine', vol = 0.1, sendEcho = true) {
+                if (this.muted || !this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+
+                gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.0001, this.ctx.currentTime + dur);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                if (sendEcho && this.delayNode) {
+                    gain.connect(this.delayNode);
+                }
+                osc.start();
+                osc.stop(this.ctx.currentTime + dur);
+            }
+
+            playJump() {
+                if (this.muted || !this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(260, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(620, this.ctx.currentTime + 0.18);
+                gain.gain.setValueAtTime(0.12, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0.001, this.ctx.currentTime + 0.18);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.18);
+            }
+
+            playLand() {
+                this.playSynthNote(110, 0.09, 'triangle', 0.15, false);
+            }
+
+            playRotate() {
+                this.playSynthNote(164.81, 0.35, 'triangle', 0.18, true);
+                this.playSynthNote(329.63, 0.25, 'sine', 0.08, true);
+            }
+
+            playClimb() {
+                this.playSynthNote(440 + Math.random() * 80, 0.05, 'triangle', 0.04, false);
+            }
+
+            playCollect() {
+                if (this.muted || !this.ctx) return;
+                const notes = [493.88, 659.25, 830.61, 987.77, 1318.51];
+                notes.forEach((f, i) => {
+                    setTimeout(() => this.playSynthNote(f, 0.5, 'sine', 0.1, true), i * 50);
+                });
+            }
+
+            playWarp() {
+                if (this.muted || !this.ctx) return;
+                [261, 329, 392, 523, 659, 783, 1046, 1318, 1567].forEach((f, i) => {
+                    setTimeout(() => this.playSynthNote(f, 1.2, 'sine', 0.18, true), i * 80);
+                });
+            }
+        }
+        const audio = new FezAudioEngine();
+
+        // ================================================================
+        // 2. THREE.JS WELT, ORTHO-KAMERA & DYNAMISCHER HIMMEL
+        // ================================================================
+        const scene = new THREE.Scene();
+
+        const aspect = window.innerWidth / window.innerHeight;
+        const viewSize = 16;
+        const camera = new THREE.OrthographicCamera(
+            -viewSize * aspect / 2,  viewSize * aspect / 2,
+             viewSize / 2,          -viewSize / 2,
+            0.1, 1000
+        );
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        // Beleuchtung
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+        scene.add(ambientLight);
+
+        const sunLight = new THREE.DirectionalLight(0xfff5e6, 0.85);
+        sunLight.position.set(25, 40, 25);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 2048;
+        sunLight.shadow.mapSize.height = 2048;
+        sunLight.shadow.camera.left = -25;
+        sunLight.shadow.camera.right = 25;
+        sunLight.shadow.camera.top = 25;
+        sunLight.shadow.camera.bottom = -25;
+        scene.add(sunLight);
+
+        // Sternenfeld für die Nacht
+        const starCount = 350;
+        const starGeo = new THREE.BufferGeometry();
+        const starPositions = new Float32Array(starCount * 3);
+        for (let i = 0; i < starCount * 3; i += 3) {
+            starPositions[i] = (Math.random() - 0.5) * 80;
+            starPositions[i + 1] = 5 + Math.random() * 40;
+            starPositions[i + 2] = (Math.random() - 0.5) * 80;
+        }
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+        const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.35, transparent: true, opacity: 0 });
+        const starField = new THREE.Points(starGeo, starMat);
+        scene.add(starField);
+
+        // ================================================================
+        // 3. LEVEL & OBJEKT-GENERIERUNG
+        // ================================================================
+        const blocks = [];
+        const ladders = [];
+        const collectibles = [];
+        const clouds = [];
+
+        const mats = {
+            grass: new THREE.MeshLambertMaterial({ color: 0x55aa44 }),
+            dirt: new THREE.MeshLambertMaterial({ color: 0x795548 }),
+            stone: new THREE.MeshLambertMaterial({ color: 0x8a9ba8 }),
+            pillar: new THREE.MeshLambertMaterial({ color: 0xecf0f1 }),
+            wood: new THREE.MeshLambertMaterial({ color: 0xa0522d }),
+            vine: new THREE.MeshLambertMaterial({ color: 0x2ecc71 }),
+            leaves: new THREE.MeshLambertMaterial({ color: 0x27ae60 }),
+            gold: new THREE.MeshLambertMaterial({ color: 0xf1c40f, emissive: 0x665500 }),
+            portalFrame: new THREE.MeshLambertMaterial({ color: 0x2c3e50, emissive: 0x111927 }),
+            portalVortex: new THREE.MeshBasicMaterial({ color: 0x9b59b6, wireframe: true }),
+            water: new THREE.MeshLambertMaterial({ color: 0x2980b9, transparent: true, opacity: 0.75 })
+        };
+
+        const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+
+        function addBlock(x, y, z, mat = mats.stone) {
+            const mesh = new THREE.Mesh(boxGeo, mat);
+            mesh.position.set(x, y, z);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            scene.add(mesh);
+            blocks.push({ x, y, z, mesh });
+            return mesh;
+        }
+
+        function addLadder(x, y, z) {
+            const ladderGeo = new THREE.BoxGeometry(0.8, 1, 0.15);
+            const mesh = new THREE.Mesh(ladderGeo, mats.vine);
+            mesh.position.set(x, y, z + 0.45);
+            scene.add(mesh);
+            ladders.push({ x, y, z, mesh });
+        }
+
+        function addShard(x, y, z) {
+            const group = new THREE.Group();
+            const geo = new THREE.BoxGeometry(0.45, 0.45, 0.45);
+            const mat = new THREE.MeshStandardMaterial({
+                color: 0xffe600,
+                emissive: 0xffa502,
+                emissiveIntensity: 0.75,
+                roughness: 0.2
+            });
+            const m = new THREE.Mesh(geo, mat);
+            group.add(m);
+            group.position.set(x, y, z);
+            scene.add(group);
+            collectibles.push({ group, x, y, z, collected: false });
+        }
+
+        // --- LEVELBAU ---
+        // Voxel-Ozean
+        const oceanGeo = new THREE.BoxGeometry(45, 1, 45);
+        const oceanMesh = new THREE.Mesh(oceanGeo, mats.water);
+        oceanMesh.position.set(0, -1.8, 0);
+        scene.add(oceanMesh);
+
+        // Basis-Insel
+        for (let x = -4; x <= 4; x++) {
+            for (let z = -4; z <= 4; z++) {
+                if (Math.abs(x) + Math.abs(z) <= 6) {
+                    addBlock(x, 0, z, mats.grass);
+                    addBlock(x, -1, z, mats.dirt);
+                }
+            }
+        }
+
+        // Zentrale Säulen
+        for (let y = 1; y <= 11; y++) {
+            addBlock(0, y, 0, mats.pillar);
+        }
+
+        // Kletterbare Efeuranken / Leitern am Turm
+        for (let y = 1; y <= 4; y++) {
+            addLadder(0, y, 0);
+        }
+        for (let y = 7; y <= 9; y++) {
+            addLadder(0, y, 0);
+        }
+
+        // Schwebende FEZ-Plattformen
+        addBlock(2, 2, 2, mats.wood);
+        addBlock(-2, 4, -2, mats.stone);
+        addBlock(3, 6, -1, mats.wood);
+        addBlock(-3, 7, 2, mats.stone);
+        addBlock(2, 9, -2, mats.wood);
+        addBlock(-2, 10, 1, mats.stone);
+
+        // Baum
+        addBlock(-3, 1, -2, mats.wood);
+        addBlock(-3, 2, -2, mats.wood);
+        for (let ox = -1; ox <= 1; ox++) {
+            for (let oz = -1; oz <= 1; oz++) {
+                addBlock(-3 + ox, 3, -2 + oz, mats.leaves);
+            }
+        }
+        addBlock(-3, 4, -2, mats.leaves);
+
+        // 7 Cube-Splitter
+        addShard(2, 3.2, 2);
+        addShard(-2, 5.2, -2);
+        addShard(3, 7.2, -1);
+        addShard(-3, 8.2, 2);
+        addShard(2, 10.2, -2);
+        addShard(-2, 11.2, 1);
+        addShard(-3, 5.2, -2); // Versteckt über Baum
+
+        // Antikes Sternentor (Portal an der Spitze)
+        const stargateGroup = new THREE.Group();
+        stargateGroup.position.set(0, 12, 0);
+
+        // Torbogen
+        for (let py = 0; py <= 3; py++) {
+            const f1 = new THREE.Mesh(boxGeo, mats.portalFrame);
+            f1.position.set(-1.2, py, 0);
+            const f2 = new THREE.Mesh(boxGeo, mats.portalFrame);
+            f2.position.set(1.2, py, 0);
+            stargateGroup.add(f1, f2);
+        }
+        const topF = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.8, 1), mats.portalFrame);
+        topF.position.set(0, 3.4, 0);
+        stargateGroup.add(topF);
+
+        // Vortex im Tor
+        const vortexGeo = new THREE.TorusGeometry(1, 0.25, 8, 24);
+        const vortexMesh = new THREE.Mesh(vortexGeo, mats.portalVortex);
+        vortexMesh.position.set(0, 1.8, 0);
+        stargateGroup.add(vortexMesh);
+        scene.add(stargateGroup);
+
+        // Wolken
+        for (let i = 0; i < 9; i++) {
+            const cg = new THREE.BoxGeometry(4 + Math.random() * 3, 1, 2.5 + Math.random() * 2);
+            const cm = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.65 });
+            const cMesh = new THREE.Mesh(cg, cm);
+            cMesh.position.set((Math.random() - 0.5) * 50, 6 + Math.random() * 12, (Math.random() - 0.5) * 50);
+            scene.add(cMesh);
+            clouds.push({ mesh: cMesh, speed: 0.4 + Math.random() * 0.4 });
+        }
+
+        // ================================================================
+        // 4. CHARAKTER (GOMEZ) & 4D-BEGLEITER (DOT)
+        // ================================================================
+        const playerGroup = new THREE.Group();
+
+        // Gomez Body
+        const bodyGeo = new THREE.BoxGeometry(0.7, 0.75, 0.7);
+        const bodyMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+        const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+        bodyMesh.castShadow = true;
+        bodyMesh.position.y = 0.375;
+        playerGroup.add(bodyMesh);
+
+        // Fez Hat
+        const fezGeo = new THREE.BoxGeometry(0.32, 0.28, 0.32);
+        const fezMat = new THREE.MeshLambertMaterial({ color: 0xe74c3c });
+        const fezMesh = new THREE.Mesh(fezGeo, fezMat);
+        fezMesh.position.set(0, 0.86, 0);
+        fezMesh.castShadow = true;
+        playerGroup.add(fezMesh);
+
+        // Augen
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1e272e });
+        const eyeGeo = new THREE.BoxGeometry(0.09, 0.16, 0.05);
+        const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
+        eyeL.position.set(-0.16, 0.45, 0.36);
+        const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
+        eyeR.position.set(0.16, 0.45, 0.36);
+        playerGroup.add(eyeL, eyeR);
+
+        scene.add(playerGroup);
+
+        // --- DOT (Hypercube Companion) ---
+        const dotGroup = new THREE.Group();
+        const dotOuterGeo = new THREE.BoxGeometry(0.3, 0.3, 0.3);
+        const dotOuterMat = new THREE.MeshBasicMaterial({ color: 0xffd32a, wireframe: true });
+        const dotOuter = new THREE.Mesh(dotOuterGeo, dotOuterMat);
+
+        const dotInnerGeo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+        const dotInnerMat = new THREE.MeshBasicMaterial({ color: 0xff9f1a });
+        const dotInner = new THREE.Mesh(dotInnerGeo, dotInnerMat);
+
+        dotGroup.add(dotOuter, dotInner);
+        scene.add(dotGroup);
+
+        const dotState = {
+            x: 0.8,
+            y: 3,
+            z: 2
+        };
+
+        // Spieler-Physik-Objekt
+        const player = {
+            x: 0,
+            y: 2,
+            z: 2,
+            vx: 0,
+            vy: 0,
+            width: 0.65,
+            height: 0.75,
+            isGrounded: false,
+            isClimbing: false,
+            coyoteTimer: 0,
+            jumpBufferTimer: 0,
+            lastSafePos: { x: 0, y: 2, z: 2 },
+            squash: 1,
+            stretch: 1
+        };
+
+        let collectedShards = 0;
+        const totalShards = collectibles.length;
+        let isGameWon = false;
+
+        // ================================================================
+        // 5. PARTIKEL-ENGINE
+        // ================================================================
+        const particles = [];
+        const pGeo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+
+        function spawnParticles(x, y, z, color = 0xffffff, count = 5) {
+            for (let i = 0; i < count; i++) {
+                const pMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 });
+                const p = new THREE.Mesh(pGeo, pMat);
+                p.position.set(x + (Math.random() - 0.5) * 0.3, y, z + (Math.random() - 0.5) * 0.3);
+                scene.add(p);
+                particles.push({
+                    mesh: p,
+                    vx: (Math.random() - 0.5) * 2.5,
+                    vy: Math.random() * 2 + 0.8,
+                    vz: (Math.random() - 0.5) * 2.5,
+                    life: 0.4,
+                    maxLife: 0.4
+                });
+            }
+        }
+
+        // ================================================================
+        // 6. FEZ ORTHO-PROJEKTION & PERSPEKTIVEN-SCHALTER
+        // ================================================================
+        let viewAngleIndex = 0;
+        let targetCamAngle = 0;
+        let currentCamAngle = 0;
+        let isRotating = false;
+
+        const camDistance = 45;
+        let camTargetY = 4;
+
+        function getScreenDirections() {
+            const index = ((viewAngleIndex % 4) + 4) % 4;
+            switch(index) {
+                case 0: return { uAxis: 'x', uSign:  1, dAxis: 'z', dSign:  1 };
+                case 1: return { uAxis: 'z', uSign: -1, dAxis: 'x', dSign:  1 };
+                case 2: return { uAxis: 'x', uSign: -1, dAxis: 'z', dSign: -1 };
+                case 3: return { uAxis: 'z', uSign:  1, dAxis: 'x', dSign: -1 };
+            }
+        }
+
+        function toScreenU(x, z) {
+            const dir = getScreenDirections();
+            return (dir.uAxis === 'x' ? x : z) * dir.uSign;
+        }
+
+        function setPlayerDepth(depthVal) {
+            const dir = getScreenDirections();
+            if (dir.dAxis === 'z') {
+                player.z = depthVal * dir.dSign;
+            } else {
+                player.x = depthVal * dir.dSign;
+            }
+        }
+
+        function snapToNearestBlockDepth() {
+            const pU = toScreenU(player.x, player.z);
+            let bestDepth = -Infinity;
+            let foundBlock = null;
+
+            for (const b of blocks) {
+                const bU = toScreenU(b.x, b.z);
+                const bDepth = (getScreenDirections().dAxis === 'z' ? b.z : b.x) * getScreenDirections().dSign;
+
+                if (Math.abs(pU - bU) < 0.85) {
+                    if (player.y >= b.y - 0.25 && bDepth > bestDepth) {
+                        bestDepth = bDepth;
+                        foundBlock = b;
+                    }
+                }
+            }
+
+            if (foundBlock) {
+                setPlayerDepth((getScreenDirections().dAxis === 'z' ? foundBlock.z : foundBlock.x) * getScreenDirections().dSign);
+            }
+        }
+
+        // ================================================================
+        // 7. INPUT & EVENTS
+        // ================================================================
+        const keys = {};
+        window.addEventListener('keydown', (e) => {
+            audio.init();
+            keys[e.code] = true;
+
+            if (e.code === 'Space') {
+                player.jumpBufferTimer = 0.15;
+            }
+
+            if (!isRotating) {
+                if (e.code === 'KeyQ') {
+                    viewAngleIndex = (viewAngleIndex + 1) % 4;
+                    targetCamAngle += Math.PI / 2;
+                    isRotating = true;
+                    player.isClimbing = false;
+                    audio.playRotate();
+                } else if (e.code === 'KeyE') {
+                    viewAngleIndex = (viewAngleIndex - 1 + 4) % 4;
+                    targetCamAngle -= Math.PI / 2;
+                    isRotating = true;
+                    player.isClimbing = false;
+                    audio.playRotate();
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+
+        document.getElementById('audio-toggle').addEventListener('click', () => {
+            audio.init();
+            audio.muted = !audio.muted;
+            document.getElementById('audio-toggle').innerText = audio.muted ? '🔇 BGM: Aus' : '🔊 BGM: An';
+        });
+
+        let timeSpeed = 1;
+        document.getElementById('time-toggle').addEventListener('click', () => {
+            timeSpeed = timeSpeed === 1 ? 5 : 1;
+            document.getElementById('time-toggle').innerText = timeSpeed > 1 ? '⏩ Zeit: Schnell' : '⏳ Zeit beschleunigen';
+        });
+
+        document.getElementById('fullscreen-toggle').addEventListener('click', () => {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+            } else {
+                document.exitFullscreen().catch(() => {});
+            }
+        });
+
+        // ================================================================
+        // 8. PHYSIK, KLETTERN & DYNAMISCHE WELT LOOP
+        // ================================================================
+        const gravity = -25;
+        const moveSpeed = 6.4;
+        const climbSpeed = 4.2;
+        const jumpVelocity = 12.2;
+        let lastTime = performance.now();
+        let worldDayTime = 0; // 0..1
+
+        function updatePhysics(dt) {
+            // Partikel
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                p.mesh.position.x += p.vx * dt;
+                p.mesh.position.y += p.vy * dt;
+                p.mesh.position.z += p.vz * dt;
+                p.mesh.material.opacity = p.life / p.maxLife;
+                if (p.life <= 0) {
+                    scene.remove(p.mesh);
+                    particles.splice(i, 1);
+                }
+            }
+
+            // Dot-Companion Animation & Nachführung
+            dotOuter.rotation.x += 2.2 * dt;
+            dotOuter.rotation.y += 3.1 * dt;
+            dotInner.rotation.x -= 3.5 * dt;
+            dotInner.rotation.z += 2.8 * dt;
+
+            const targetDotX = player.x + Math.sin(performance.now() * 0.003) * 0.9;
+            const targetDotY = player.y + 1.3 + Math.cos(performance.now() * 0.004) * 0.25;
+            const targetDotZ = player.z + Math.cos(performance.now() * 0.003) * 0.9;
+            dotState.x += (targetDotX - dotState.x) * 6 * dt;
+            dotState.y += (targetDotY - dotState.y) * 6 * dt;
+            dotState.z += (targetDotZ - dotState.z) * 6 * dt;
+            dotGroup.position.set(dotState.x, dotState.y, dotState.z);
+
+            // Shards aufnehmen
+            collectibles.forEach(c => {
+                if (!c.collected) {
+                    c.group.rotation.y += 2.5 * dt;
+                    c.group.position.y = c.y + Math.sin(performance.now() * 0.005) * 0.15;
+
+                    const pU = toScreenU(player.x, player.z);
+                    const cU = toScreenU(c.x, c.z);
+                    if (Math.abs(pU - cU) < 0.8 && Math.abs(player.y - c.y) < 1.0) {
+                        c.collected = true;
+                        scene.remove(c.group);
+                        collectedShards++;
+                        spawnParticles(c.x, c.y, c.z, 0xffd32a, 12);
+                        audio.playCollect();
+                        document.getElementById('cube-counter').innerText = `Cube Shards: ${collectedShards} / ${totalShards}`;
+
+                        if (collectedShards === totalShards) {
+                            mats.portalVortex.color.setHex(0xffd32a);
+                        }
+                    }
+                }
+            });
+
+            // Portal Warp-Trigger an der Spitze
+            if (collectedShards === totalShards && !isGameWon) {
+                const distToPortal = Math.hypot(player.x - 0, player.y - 13.5, player.z - 0);
+                if (distToPortal < 1.8) {
+                    isGameWon = true;
+                    audio.playWarp();
+                    document.getElementById('warp-overlay').style.display = 'flex';
+                }
+            }
+            vortexMesh.rotation.z += 2.5 * dt;
+
+            if (isRotating) return;
+
+            const dir = getScreenDirections();
+            const currentU = toScreenU(player.x, player.z);
+
+            // Prüfe Leiter / Efeu-Kollision im 2D-Screen-Space
+            let touchingLadder = false;
+            let currentLadderBlock = null;
+            for (const l of ladders) {
+                const lU = toScreenU(l.x, l.z);
+                if (Math.abs(currentU - lU) < 0.65 && Math.abs(player.y - l.y) < 0.85) {
+                    touchingLadder = true;
+                    currentLadderBlock = l;
+                    break;
+                }
+            }
+
+            // Kletter-Modus Umschalten
+            if (touchingLadder) {
+                if (keys['KeyW'] || keys['ArrowUp'] || keys['KeyS'] || keys['ArrowDown']) {
+                    player.isClimbing = true;
+                    player.vy = 0;
+                    setPlayerDepth((dir.dAxis === 'z' ? currentLadderBlock.z : currentLadderBlock.x) * dir.dSign);
+                }
+            } else {
+                player.isClimbing = false;
+            }
+
+            // --- BEWEGUNG & PHYSIK ---
+            if (player.isClimbing) {
+                let climbDir = 0;
+                if (keys['KeyW'] || keys['ArrowUp']) climbDir += 1;
+                if (keys['KeyS'] || keys['ArrowDown']) climbDir -= 1;
+
+                player.y += climbDir * climbSpeed * dt;
+
+                if (climbDir !== 0 && Math.random() < 0.15) {
+                    audio.playClimb();
+                }
+
+                // Vom Klettern abspringen
+                if (keys['Space']) {
+                    player.isClimbing = false;
+                    player.vy = jumpVelocity * 0.9;
+                    audio.playJump();
+                }
+            } else {
+                // Reguläre Plattform-Physik
+                if (player.isGrounded) {
+                    player.coyoteTimer = 0.12;
+                } else {
+                    player.coyoteTimer -= dt;
+                }
+                player.jumpBufferTimer -= dt;
+
+                let moveInput = 0;
+                if (keys['KeyA'] || keys['ArrowLeft']) moveInput -= 1;
+                if (keys['KeyD'] || keys['ArrowRight']) moveInput += 1;
+
+                const uSpeed = moveInput * moveSpeed;
+                let nextU = currentU + uSpeed * dt;
+
+                // 2D Horizontale Block-Kollision
+                for (const b of blocks) {
+                    const bU = toScreenU(b.x, b.z);
+                    if (Math.abs(player.y - b.y) < 0.82) {
+                        if (currentU + player.width / 2 <= bU - 0.5 && nextU + player.width / 2 > bU - 0.5) {
+                            nextU = bU - 0.5 - player.width / 2;
+                        }
+                        if (currentU - player.width / 2 >= bU + 0.5 && nextU - player.width / 2 < bU + 0.5) {
+                            nextU = bU + 0.5 + player.width / 2;
+                        }
+                    }
+                }
+
+                if (dir.uAxis === 'x') {
+                    player.x = nextU * dir.uSign;
+                } else {
+                    player.z = nextU * dir.uSign;
+                }
+
+                // Sprung
+                if (player.jumpBufferTimer > 0 && player.coyoteTimer > 0) {
+                    player.vy = jumpVelocity;
+                    player.isGrounded = false;
+                    player.coyoteTimer = 0;
+                    player.jumpBufferTimer = 0;
+                    player.stretch = 1.35;
+                    player.squash = 0.75;
+                    audio.playJump();
+                    spawnParticles(player.x, player.y, player.z, 0xffffff, 5);
+                }
+
+                // Schwerkraft
+                player.vy += gravity * dt;
+                let nextY = player.y + player.vy * dt;
+
+                // 2D Tiefen-Kollisions-Kollaps beim Landen
+                const wasGrounded = player.isGrounded;
+                player.isGrounded = false;
+                const updatedU = toScreenU(player.x, player.z);
+
+                let highestGroundY = -Infinity;
+                let landedBlock = null;
+
+                for (const b of blocks) {
+                    const bU = toScreenU(b.x, b.z);
+                    if (Math.abs(updatedU - bU) < (player.width / 2 + 0.42)) {
+                        const blockTop = b.y + 0.5;
+                        if (player.y >= blockTop - 0.25 && nextY <= blockTop) {
+                            if (blockTop > highestGroundY) {
+                                highestGroundY = blockTop;
+                                landedBlock = b;
+                            }
+                        }
+                    }
+                }
+
+                if (landedBlock) {
+                    nextY = highestGroundY;
+                    player.vy = 0;
+                    player.isGrounded = true;
+
+                    // Tiefe auf gelandeten Block setzen!
+                    const bDepth = (dir.dAxis === 'z' ? landedBlock.z : landedBlock.x) * dir.dSign;
+                    setPlayerDepth(bDepth);
+
+                    if (!wasGrounded) {
+                        player.squash = 1.3;
+                        player.stretch = 0.75;
+                        audio.playLand();
+                        spawnParticles(player.x, player.y, player.z, 0xecf0f1, 4);
+                        player.lastSafePos = { x: player.x, y: player.y + 0.2, z: player.z };
+                    }
+                }
+
+                player.y = nextY;
+
+                // Absturz-Schutz
+                if (player.y < -3) {
+                    player.x = player.lastSafePos.x;
+                    player.y = player.lastSafePos.y + 1;
+                    player.z = player.lastSafePos.z;
+                    player.vy = 0;
+                }
+
+                // Lauf-Animation
+                if (moveInput !== 0) {
+                    const rotY = (dir.uSign * moveInput > 0) ? Math.PI / 2 : -Math.PI / 2;
+                    playerGroup.rotation.y = (dir.uAxis === 'x' ? 0 : Math.PI / 2) + rotY;
+                    bodyMesh.rotation.z = Math.sin(performance.now() * 0.018) * 0.1;
+                } else {
+                    bodyMesh.rotation.z = 0;
+                }
+            }
+
+            // Squash & Stretch Dämpfung
+            player.squash += (1 - player.squash) * 10 * dt;
+            player.stretch += (1 - player.stretch) * 10 * dt;
+
+            playerGroup.position.set(player.x, player.y, player.z);
+            playerGroup.scale.set(player.squash, player.stretch, player.squash);
+        }
+
+        // ================================================================
+        // 9. DYNAMISCHER TAG/NACHT ZYKLUS & HAUPTSCHLEIFE
+        // ================================================================
+        const skyColors = [
+            new THREE.Color(0x87ceeb), // Tag Blau
+            new THREE.Color(0xf39c12), // Sonnenuntergang Gold/Orange
+            new THREE.Color(0x191970), // Dämmerung Indigo
+            new THREE.Color(0x0a0f1d)  // Nacht Schwarzblau
+        ];
+
+        function updateAtmosphere(dt) {
+            worldDayTime = (worldDayTime + dt * 0.02 * timeSpeed) % 1;
+
+            let colorIdx = Math.floor(worldDayTime * 4);
+            let nextColorIdx = (colorIdx + 1) % 4;
+            let factor = (worldDayTime * 4) % 1;
+
+            const currentSkyColor = skyColors[colorIdx].clone().lerp(skyColors[nextColorIdx], factor);
+            scene.background = currentSkyColor;
+
+            // Sterne in der Nacht einblenden
+            const isNight = worldDayTime > 0.5 && worldDayTime < 0.95;
+            starMat.opacity = isNight ? Math.min(1, (worldDayTime - 0.5) * 4) : 0;
+
+            // HUD Anzeige aktualisieren
+            const timeLabels = ['☀️ Tag', '🌅 Abend', '🌙 Nacht', '🌄 Morgen'];
+            document.getElementById('time-display').innerHTML = `<span>${timeLabels[colorIdx]}</span>`;
+
+            // Wellenbewegung
+            oceanMesh.position.y = -1.8 + Math.sin(performance.now() * 0.002) * 0.08;
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const now = performance.now();
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+
+            // Wolken
+            clouds.forEach(c => {
+                c.mesh.position.x += c.speed * dt;
+                if (c.mesh.position.x > 30) c.mesh.position.x = -30;
+            });
+
+            // Kamera-Rotation (FEZ Lerp Easing)
+            if (isRotating) {
+                currentCamAngle += (targetCamAngle - currentCamAngle) * 9 * dt;
+                if (Math.abs(targetCamAngle - currentCamAngle) < 0.003) {
+                    currentCamAngle = targetCamAngle;
+                    isRotating = false;
+                    snapToNearestBlockDepth();
+                }
+            }
+
+            // Vertikale Kameraverfolgung
+            camTargetY += (Math.max(4, player.y + 2) - camTargetY) * 3.5 * dt;
+
+            camera.position.x = Math.sin(currentCamAngle) * camDistance;
+            camera.position.z = Math.cos(currentCamAngle) * camDistance;
+            camera.position.y = camTargetY;
+            camera.lookAt(0, camTargetY - 1, 0);
+
+            updateAtmosphere(dt);
+            updatePhysics(dt);
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            const aspect = window.innerWidth / window.innerHeight;
+            camera.left = -viewSize * aspect / 2;
+            camera.right = viewSize * aspect / 2;
+            camera.top = viewSize / 2;
+            camera.bottom = -viewSize / 2;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Start
+        animate();
+    </script>
+</body>
+</html>
